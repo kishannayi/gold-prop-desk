@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold Live Desk — London Breakout</title>
+<script src="lightweight-charts.js"></script>
+<style>
+  :root{--bg:#0d0f14;--card:#151922;--line:#262c38;--txt:#e6e9ef;--mut:#8a93a6;--gold:#f0b90b;--grn:#26a69a;--red:#ef5350;--blu:#4f8cff;--yel:#f5c542}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0}
+  h1 small{color:var(--mut);font-weight:400;font-size:12px}
+  .price{font:700 22px/1 Consolas,monospace;color:var(--gold)}
+  .clocks{display:flex;gap:14px;font:13px Consolas,monospace;color:var(--mut)}
+  .clocks b{color:var(--txt)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}
+  .dot.on{background:var(--grn);box-shadow:0 0 6px var(--grn)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;padding:12px 16px}
+  @media(max-width:1000px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}
+  #chart{height:560px}
+  .tfbar{display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+  button{background:#1f2530;color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer;font:inherit}
+  button:hover{border-color:var(--gold)}
+  button.act{background:var(--gold);color:#000;border-color:var(--gold);font-weight:600}
+  #analyzeBtn{width:100%;padding:12px;font-size:16px;font-weight:700;background:var(--gold);color:#000;border:0;margin-top:10px}
+  #analyzeBtn:disabled{opacity:.6}
+  .sig{border-radius:10px;padding:14px;text-align:center;font-weight:800;font-size:22px;letter-spacing:.02em}
+  .sig small{display:block;font-size:13px;font-weight:500;margin-top:4px;opacity:.9}
+  .s-wait{background:#3a3214;color:var(--yel)}
+  .s-orders{background:#142a4d;color:#8fb6ff}
+  .s-buy{background:#0f3a33;color:#5ee0c8}
+  .s-sell{background:#4a1a1a;color:#ff8a87}
+  .s-none{background:#22262f;color:var(--mut)}
+  .s-win{background:#0f3a33;color:#5ee0c8}
+  .s-loss{background:#4a1a1a;color:#ff8a87}
+  table{width:100%;border-collapse:collapse;font:13px Consolas,monospace}
+  td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--mut);font-weight:500}
+  td.r{text-align:right}
+  .g{color:var(--grn)}.rd{color:var(--red)}.m{color:var(--mut)}.y{color:var(--yel)}
+  .side{display:flex;flex-direction:column;gap:12px}
+  .inputs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;color:var(--mut)}
+  .inputs input{width:100%;background:#0d0f14;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:5px}
+  #analysis{font-size:14px}
+  #analysis li{margin:4px 0}
+  #analysis ul{padding-left:18px;margin:6px 0}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin-bottom:8px}
+  .stats div{background:#0d0f14;border-radius:7px;padding:6px}
+  .stats b{display:block;font:700 16px Consolas,monospace}
+  .stats span{font-size:11px;color:var(--mut)}
+  .full{grid-column:1/-1}
+  .legend{font-size:12px;color:var(--mut);display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+  .sw{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  footer{color:var(--mut);font-size:12px;padding:6px 16px 18px}
+  #err{color:var(--red);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🥇 Gold Live Desk <small>London Breakout · PAXG/USDT (XAUUSD proxy)</small></h1>
+    <div class="m" style="font-size:12px"><span id="liveDot" class="dot"></span><span id="liveTxt">connect ho raha hai…</span></div>
+  </div>
+  <div class="price" id="price">—</div>
+  <div class="clocks">
+    <span>Poland <b id="cPL">--:--</b></span>
+    <span>India <b id="cIN">--:--</b></span>
+    <span>UK <b id="cUK">--:--</b></span>
+    <span>New York <b id="cNY">--:--</b></span>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="tfbar">
+      <button data-tf="5" class="act">5m</button>
+      <button data-tf="15">15m</button>
+      <button data-tf="60">1h</button>
+      <span style="flex:1"></span>
+      <button id="alertBtn">🔔 Alerts ON karo</button>
+      <button id="fitBtn">Aaj par jao</button>
+    </div>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i class="sw" style="background:rgba(240,185,11,.25)"></i>Asian range (UK 00–07)</span>
+      <span><i class="sw" style="background:rgba(38,166,154,.25)"></i>Entry window (UK 07–10)</span>
+      <span><i class="sw" style="background:#f0b90b"></i>Range high/low</span>
+      <span>▲▼ entry · ● exit (TP/SL/Time)</span>
+      <span>Chart time = Poland</span>
+    </div>
+    <div id="err"></div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>Live Signal</h2>
+      <div id="sig" class="sig s-none">LOAD…<small>data aa raha hai</small></div>
+      <table style="margin-top:10px" id="lvl"></table>
+      <button id="analyzeBtn">🔍 ANALYZE</button>
+    </div>
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="inputs">
+        <label>Account $<input id="inAcc" type="number" value="6000"></label>
+        <label>Risk %<input id="inRisk" type="number" step="0.1" value="1"></label>
+        <label>Broker offset $<input id="inOff" type="number" step="0.1" value="0" title="Aapke broker ka gold price minus PAXG price"></label>
+      </div>
+      <div class="m" style="font-size:11px;margin-top:6px">Broker offset: MT5/Vela ka XAUUSD price − yahan ka price. Levels usi hisaab se dikhenge.</div>
+    </div>
+  </aside>
+
+  <section class="card full" id="anaCard" style="display:none">
+    <h2>Analysis</h2>
+    <div id="analysis"></div>
+  </section>
+
+  <section class="card">
+    <h2>Pichle 30 din (isi strategy ke trades, 0.01 lot)</h2>
+    <div class="stats" id="stats"></div>
+    <div style="max-height:330px;overflow:auto"><table id="hist"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Strategy: London Breakout</h2>
+    <ul style="padding-left:18px;margin:0">
+      <li><b>Range:</b> UK 00:00–07:00 ka high/low (Poland 01:00–08:00).</li>
+      <li><b>Entry:</b> UK 07:00–10:00 ke beech high ke upar <span class="g">BUY STOP</span>, low ke neeche <span class="rd">SELL STOP</span>. Jo pehle lage wahi trade, doosra cancel.</li>
+      <li><b>Stop loss:</b> range ka doosra sira.</li>
+      <li><b>Target:</b> range width × 1.5.</li>
+      <li><b>Time exit:</b> UK 16:00 (Poland 17:00) par jo khula ho band.</li>
+      <li><b>Trade NAHI:</b> weekend/chhutti, range $100 se badi ya $8 se chhoti, UK 10:00 ke baad nayi entry, din me 1 se zyada trade, bade US news (NFP/CPI/FOMC) wale din.</li>
+      <li><b>Risk:</b> har trade account ka 1%. Lot = risk ÷ range width.</li>
+    </ul>
+  </section>
+</main>
+<footer>Ye sirf jaankari aur paper-testing ke liye hai, financial advice nahi. Data: Binance PAXG/USDT (public, free) — broker ke XAUUSD se kuch dollar alag ho sakta hai. Koi order apne aap nahi lagta.</footer>
+
+<script>
+(() => {
+const SYM = 'PAXGUSDT';
+const REST = 'https://data-api.binance.vision/api/v3/klines';
+const WS = 'wss://data-stream.binance.vision/ws/paxgusdt@kline_5m';
+const CFG = { tpMult: 1.5, maxRange: 100, minRange: 8, days: 30 };
+const H = 3600e3, D = 86400e3, M5 = 300e3;
+const $ = id => document.getElementById(id);
+const f2 = n => (n == null || isNaN(n)) ? '—' : Number(n).toFixed(2);
+const sgn = n => (n >= 0 ? '+' : '') + f2(n);
+
+// ---------- time helpers ----------
+const fmtCache = {};
+function tzf(tz, opts) { const k = tz + JSON.stringify(opts); return fmtCache[k] || (fmtCache[k] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour12: false, ...opts })); }
+const hm = (ms, tz) => tzf(tz, { hour: '2-digit', minute: '2-digit' }).format(ms);
+const dmy = (ms, tz) => tzf(tz, { day: '2-digit', month: 'short' }).format(ms);
+const wd = (ms, tz) => tzf(tz, { weekday: 'short' }).format(ms);
+function lastSunday(y, m) { const d = new Date(Date.UTC(y, m + 1, 0)); return d.getTime() - d.getUTCDay() * D; }
+function euDST(ms) { const y = new Date(ms).getUTCFullYear(); return ms >= lastSunday(y, 2) + H && ms < lastSunday(y, 9) + H; }
+const ldnOff = ms => euDST(ms) ? H : 0;
+function ldn(ms) { const l = new Date(ms + ldnOff(ms)); return { key: l.toISOString().slice(0, 10), h: l.getUTCHours(), m: l.getUTCMinutes(), dow: l.getUTCDay() }; }
+function ldnToUtc(key, h) { const c = Date.parse(key + 'T00:00:00Z') + h * H; return c - ldnOff(c - H); }
+const addDay = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * D).toISOString().slice(0, 10);
+const keyDow = key => new Date(key + 'T00:00:00Z').getUTCDay();
+function dur(ms) { if (ms < 0) ms = 0; const h = Math.floor(ms / H), m = Math.floor(ms % H / 60e3); return (h ? h + 'h ' : '') + m + 'm'; }
+
+// ---------- data ----------
+let bars = [];            // 5m bars {t,o,h,l,c,v}
+let results = {};         // dayKey -> analysis
+let tf = 5;
+let lastNotified = '';
+let alertsOn = false;
+
+async function fetchKlines(startMs, endMs) {
+  let out = [], end = endMs;
+  for (let i = 0; i < 15; i++) {
+    const r = await fetch(`${REST}?symbol=${SYM}&interval=5m&limit=1000&endTime=${end}`);
+    if (!r.ok) throw new Error('Binance HTTP ' + r.status);
+    const a = await r.json();
+    if (!a.length) break;
+    out = a.concat(out);
+    if (a[0][0] <= startMs || a.length < 1000) break;
+    end = a[0][0] - 1;
+  }
+  const seen = new Set();
+  return out.filter(k => k[0] >= startMs && !seen.has(k[0]) && seen.add(k[0]))
+            .map(k => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+}
+function mergeBars(nb) {
+  const m = new Map(bars.map(b => [b.t, b]));
+  nb.forEach(b => m.set(b.t, b));
+  bars = [...m.values()].sort((a, b) => a.t - b.t);
+}
+
+// ---------- strategy ----------
+function analyzeDay(key, now) {
+  const r0 = ldnToUtc(key, 0), r1 = ldnToUtc(key, 7), w1 = ldnToUtc(key, 10), x1 = ldnToUtc(key, 16);
+  const res = { key, r0, r1, w1, x1, status: '', dir: null };
+  const dow = keyDow(key);
+  if (dow === 0 || dow === 6) { res.status = 'weekend'; return res; }
+  const rb = bars.filter(b => b.t >= r0 && b.t < r1);
+  if (!rb.length) { res.status = now < r0 ? 'future' : 'nodata'; return res; }
+  res.hi = Math.max(...rb.map(b => b.h)); res.lo = Math.min(...rb.map(b => b.l)); res.w = res.hi - res.lo;
+  if (now < r1) { res.status = 'forming'; return res; }
+  if (rb.length < 60) { res.status = 'nodata'; return res; }
+  if (res.w > CFG.maxRange) { res.status = 'skip_wide'; return res; }
+  if (res.w < CFG.minRange) { res.status = 'skip_tiny'; return res; }
+  const after = bars.filter(b => b.t >= r1 && b.t < x1);
+  let i = 0;
+  for (; i < after.length; i++) {
+    const b = after[i]; if (b.t >= w1) { i = after.length; break; }
+    const up = b.h >= res.hi, dn = b.l <= res.lo;
+    if (up || dn) { res.dir = up && dn ? (b.c >= b.o ? 'BUY' : 'SELL') : (up ? 'BUY' : 'SELL'); res.entryT = b.t; break; }
+  }
+  if (!res.dir) { res.status = now < w1 ? 'waiting' : 'no_break'; return res; }
+  const buy = res.dir === 'BUY';
+  res.entry = buy ? res.hi : res.lo; res.sl = buy ? res.lo : res.hi;
+  res.tp = buy ? res.entry + CFG.tpMult * res.w : res.entry - CFG.tpMult * res.w;
+  for (let j = i; j < after.length; j++) {
+    const b = after[j];
+    if (buy ? b.l <= res.sl : b.h >= res.sl) { res.status = 'loss'; res.exit = res.sl; res.exitT = b.t; break; }
+    if (buy ? b.h >= res.tp : b.l <= res.tp) { res.status = 'win'; res.exit = res.tp; res.exitT = b.t; break; }
+  }
+  if (!res.status) {
+    const last = after[after.length - 1];
+    res.exit = last.c; res.exitT = last.t;
+    res.status = now >= x1 ? 'time' : 'open';
+  }
+  res.pnl = buy ? res.exit - res.entry : res.entry - res.exit;
+  res.R = res.pnl / res.w;
+  return res;
+}
+function runAll() {
+  const now = Date.now(); results = {};
+  if (!bars.length) return;
+  let key = ldn(bars[0].t).key; const endKey = ldn(now).key;
+  while (key <= endKey) { results[key] = analyzeDay(key, now); key = addDay(key, 1); }
+}
+const closed = r => ['win', 'loss', 'time'].includes(r.status);
+
+// ---------- indicators (1h) ----------
+function agg(src, min) {
+  const ms = min * 60e3, out = []; let cur = null;
+  for (const b of src) {
+    const t = Math.floor(b.t / ms) * ms;
+    if (!cur || cur.t !== t) { cur = { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }; out.push(cur); }
+    else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
+  }
+  return out;
+}
+function ema(arr, n) { const k = 2 / (n + 1); let e = null; return arr.map(v => e = e == null ? v : v * k + e * (1 - k)); }
+function hourly() {
+  const h1 = agg(bars, 60); const e = ema(h1.map(b => b.c), 50);
+  const tr = h1.map((b, i) => i ? Math.max(b.h - b.l, Math.abs(b.h - h1[i - 1].c), Math.abs(b.l - h1[i - 1].c)) : b.h - b.l);
+  const atr = tr.slice(-14).reduce((a, b) => a + b, 0) / Math.min(14, tr.length);
+  const emaAt = {}; h1.forEach((b, i) => emaAt[b.t] = e[i]);
+  return { h1, ema50: e[e.length - 1], atr, emaAt };
+}
+
+// ---------- lot size ----------
+function lots(w) {
+  const acc = +$('inAcc').value || 0, risk = +$('inRisk').value || 1;
+  const riskUsd = acc * risk / 100; const units = Math.floor(riskUsd / w);
+  return { riskUsd, lots: Math.max(1, units) / 100, tooBig: units < 1, lossAt: Math.max(1, units) * w };
+}
+const off = () => +$('inOff').value || 0;
+const adj = p => p + off();
+
+// ---------- chart ----------
+const chart = LightweightCharts.createChart($('chart'), {
+  layout: { background: { color: '#151922' }, textColor: '#8a93a6' },
+  grid: { vertLines: { color: '#1d222c' }, horzLines: { color: '#1d222c' } },
+  rightPriceScale: { borderColor: '#262c38' },
+  timeScale: { borderColor: '#262c38', timeVisible: true, secondsVisible: false,
+    tickMarkFormatter: (t, type) => type < 3 ? dmy(t * 1000, 'Europe/Warsaw') : hm(t * 1000, 'Europe/Warsaw') },
+  localization: { timeFormatter: t => dmy(t * 1000, 'Europe/Warsaw') + ' ' + hm(t * 1000, 'Europe/Warsaw') + ' (PL)' },
+  crosshair: { mode: 0 },
+});
+const shade = chart.addHistogramSeries({ priceScaleId: 'shade', priceLineVisible: false, lastValueVisible: false });
+chart.priceScale('shade').applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
+const candles = chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
+let dayLines = [];
+const lineOpts = { color: '#f0b90b', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+let priceLines = [];
+new ResizeObserver(() => chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight })).observe($('chart'));
+
+const sec = ms => Math.floor(ms / 1000);
+function renderChart(keepView) {
+  const range = keepView ? chart.timeScale().getVisibleLogicalRange() : null;
+  const ab = tf === 5 ? bars : agg(bars, tf);
+  candles.setData(ab.map(b => ({ time: sec(b.t), open: b.o, high: b.h, low: b.l, close: b.c })));
+  const sh = [], per = {};
+  for (const b of ab) {
+    const L = ldn(b.t), r = results[L.key];
+    const wk = L.dow >= 1 && L.dow <= 5;
+    if (wk && L.h < 7) sh.push({ time: sec(b.t), value: 1, color: 'rgba(240,185,11,0.10)' });
+    else if (wk && L.h < 10) sh.push({ time: sec(b.t), value: 1, color: 'rgba(38,166,154,0.12)' });
+    else sh.push({ time: sec(b.t) });
+    if (r && r.hi != null && wk && L.h < 10) {
+      const d = per[L.key] || (per[L.key] = { hi: [], lo: [] });
+      d.hi.push({ time: sec(b.t), value: r.hi }); d.lo.push({ time: sec(b.t), value: r.lo });
+    }
+  }
+  shade.setData(sh);
+  dayLines.forEach(x => chart.removeSeries(x)); dayLines = [];
+  Object.values(per).forEach(d => ['hi', 'lo'].forEach(k => { const s = chart.addLineSeries(lineOpts); s.setData(d[k]); dayLines.push(s); }));
+  // markers
+  const tfms = tf * 60e3, mk = [];
+  Object.values(results).forEach(r => {
+    if (!r.dir) return;
+    const buy = r.dir === 'BUY';
+    mk.push({ time: sec(Math.floor(r.entryT / tfms) * tfms), position: buy ? 'belowBar' : 'aboveBar', color: buy ? '#26a69a' : '#ef5350', shape: buy ? 'arrowUp' : 'arrowDown', text: r.dir + ' ' + f2(r.entry) });
+    if (r.status !== 'open') mk.push({ time: sec(Math.floor(r.exitT / tfms) * tfms), position: buy ? 'aboveBar' : 'belowBar', shape: 'circle',
+      color: r.status === 'win' ? '#26a69a' : r.status === 'loss' ? '#ef5350' : '#8a93a6',
+      text: (r.status === 'win' ? 'TP ' : r.status === 'loss' ? 'SL ' : 'Time ') + (r.R >= 0 ? '+' : '') + r.R.toFixed(1) + 'R' });
+  });
+  mk.sort((a, b) => a.time - b.time);
+  candles.setMarkers(mk);
+  // today's price lines
+  priceLines.forEach(p => candles.removePriceLine(p)); priceLines = [];
+  const t = results[ldn(Date.now()).key];
+  const pl = (price, color, title, style = 2) => priceLines.push(candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
+  if (t && t.hi != null && t.status !== 'weekend') {
+    if (['waiting', 'forming'].includes(t.status)) { pl(t.hi, '#26a69a', 'BUY STOP'); pl(t.lo, '#ef5350', 'SELL STOP'); }
+    if (t.dir) { pl(t.entry, '#4f8cff', 'ENTRY', 0); pl(t.sl, '#ef5350', 'SL'); pl(t.tp, '#26a69a', 'TP'); }
+  }
+  if (range) chart.timeScale().setVisibleLogicalRange(range);
+}
+function goToday() {
+  const n = (tf === 5 ? bars.length : agg(bars, tf).length);
+  const show = tf === 5 ? 288 : tf === 15 ? 192 : 120;
+  chart.timeScale().setVisibleLogicalRange({ from: n - show, to: n + 10 });
+}
+
+// ---------- panel ----------
+function nextWindow(now) {
+  let key = ldn(now).key;
+  for (let i = 0; i < 8; i++) {
+    const dw = keyDow(key);
+    if (dw >= 1 && dw <= 5 && now < ldnToUtc(key, 10)) return { key, s: ldnToUtc(key, 7), e: ldnToUtc(key, 10), r0: ldnToUtc(key, 0) };
+    key = addDay(key, 1);
+  }
+}
+function timesTxt(ms) { return `Poland ${hm(ms, 'Europe/Warsaw')} · India ${hm(ms, 'Asia/Kolkata')}`; }
+
+function renderPanel() {
+  const now = Date.now(), key = ldn(now).key, r = results[key] || { status: 'nodata' };
+  const sig = $('sig'), last = bars.length ? bars[bars.length - 1].c : null;
+  let cls = 's-none', head = '', sub = '';
+  const nw = nextWindow(now);
+  switch (r.status) {
+    case 'weekend': case 'future': case 'nodata':
+      head = 'NO TRADE'; sub = r.status === 'weekend' ? 'Weekend — market band' : 'Data nahi'; break;
+    case 'forming':
+      cls = 's-wait'; head = 'WAIT — range ban rahi hai'; sub = `Orders ${timesTxt(r.r1)} par · ${dur(r.r1 - now)} baaki`; break;
+    case 'skip_wide':
+      head = 'AAJ TRADE NAHI'; sub = `Range $${f2(r.w)} — $${CFG.maxRange} se badi`; break;
+    case 'skip_tiny':
+      head = 'AAJ TRADE NAHI'; sub = `Range $${f2(r.w)} — bahut chhoti (chhutti / market soya hua)`; break;
+    case 'waiting':
+      cls = 's-orders'; head = 'ORDERS LAGAO'; sub = `Buy Stop ${f2(adj(r.hi))} / Sell Stop ${f2(adj(r.lo))} · cancel ${dur(r.w1 - now)} me`; break;
+    case 'no_break':
+      head = 'AAJ TRADE NAHI'; sub = 'UK 10:00 tak breakout nahi hua — orders cancel'; break;
+    case 'open':
+      cls = r.dir === 'BUY' ? 's-buy' : 's-sell'; head = (r.dir === 'BUY' ? '▲ BUY' : '▼ SELL') + ' ACTIVE';
+      sub = `Live P&L ${sgn(r.pnl)} $/oz (${r.R.toFixed(2)}R) · time exit ${hm(r.x1, 'Europe/Warsaw')} PL`; break;
+    case 'win': cls = 's-win'; head = '✅ AAJ TARGET HIT'; sub = `${r.dir} ${sgn(r.pnl)} $/oz (+${r.R.toFixed(1)}R) — aaj aur trade nahi`; break;
+    case 'loss': cls = 's-loss'; head = '❌ AAJ STOP LOSS'; sub = `${r.dir} ${sgn(r.pnl)} $/oz (−1R) — aaj aur trade nahi`; break;
+    case 'time': cls = r.pnl >= 0 ? 's-win' : 's-loss'; head = '⏱ TIME EXIT'; sub = `${r.dir} ${sgn(r.pnl)} $/oz (${r.R.toFixed(2)}R)`; break;
+  }
+  if (['weekend', 'no_break', 'skip_wide', 'skip_tiny', 'win', 'loss', 'time', 'nodata'].includes(r.status) && nw)
+    sub += `<br>Agla trade: ${wd(nw.s, 'Europe/Warsaw')} ${dmy(nw.s, 'Europe/Warsaw')}, ${timesTxt(nw.s)}`;
+  sig.className = 'sig ' + cls; sig.innerHTML = head + '<small>' + sub + '</small>';
+
+  // levels table
+  const rows = [];
+  if (r.hi != null) {
+    rows.push(['Range (UK 00–07)', `${f2(adj(r.lo))} – ${f2(adj(r.hi))}`], ['Range width', '$' + f2(r.w)]);
+    if (!r.dir) { rows.push(['<span class="g">BUY STOP</span>', f2(adj(r.hi))], ['  SL / TP', `${f2(adj(r.lo))} / ${f2(adj(r.hi + 1.5 * r.w))}`],
+                          ['<span class="rd">SELL STOP</span>', f2(adj(r.lo))], ['  SL / TP', `${f2(adj(r.hi))} / ${f2(adj(r.lo - 1.5 * r.w))}`]); }
+    else rows.push(['Trade', `<b class="${r.dir === 'BUY' ? 'g' : 'rd'}">${r.dir}</b> @ ${f2(adj(r.entry))}`], ['Stop loss', f2(adj(r.sl))], ['Target', f2(adj(r.tp))]);
+    const L = lots(r.w);
+    rows.push(['Lot (risk ' + $('inRisk').value + '%)', `<b>${L.lots.toFixed(2)}</b> · max loss ≈ $${f2(L.lossAt)}` + (L.tooBig ? ' <span class="y">(range badi, 0.01 bhi zyada risk)</span>' : '')]);
+  }
+  if (last != null) rows.push(['Abhi ka price', f2(adj(last))]);
+  if (nw) rows.push(['Entry window', `${timesTxt(nw.s)} → ${hm(nw.e, 'Europe/Warsaw')} PL`]);
+  $('lvl').innerHTML = rows.map(x => `<tr><td>${x[0]}</td><td class="r">${x[1]}</td></tr>`).join('');
+
+  // alerts on status change
+  const tag = key + ':' + r.status + ':' + (r.dir || '');
+  if (lastNotified && tag !== lastNotified && ['waiting', 'open', 'win', 'loss', 'time'].includes(r.status)) notify(head, sub.replace(/<br>/g, ' '));
+  lastNotified = tag;
+}
+function renderHistory() {
+  const now = Date.now(), list = Object.values(results).filter(r => r.status !== 'weekend' && r.status !== 'future' && r.key < ldn(now).key).reverse();
+  const tr = list.filter(closed);
+  const wins = tr.filter(r => r.pnl > 0).length, totR = tr.reduce((a, r) => a + r.R, 0), tot$ = tr.reduce((a, r) => a + r.pnl, 0);
+  let streak = 0, maxL = 0; tr.slice().reverse().forEach(r => { streak = r.pnl <= 0 ? streak + 1 : 0; maxL = Math.max(maxL, streak); });
+  $('stats').innerHTML = [
+    [tr.length, 'trades'], [(tr.length ? Math.round(wins / tr.length * 100) : 0) + '%', 'win rate'],
+    [(totR >= 0 ? '+' : '') + totR.toFixed(1) + 'R', 'total'], [(tot$ >= 0 ? '+$' : '−$') + Math.abs(tot$).toFixed(0), '0.01 lot']
+  ].map(s => `<div><b class="${String(s[0]).startsWith('-') || String(s[0]).startsWith('−') ? 'rd' : ''}">${s[0]}</b><span>${s[1]}</span></div>`).join('');
+  const lab = { win: '<span class="g">TP</span>', loss: '<span class="rd">SL</span>', time: 'Time', no_break: '<span class="m">no break</span>', skip_wide: '<span class="y">range badi</span>', skip_tiny: '<span class="y">range chhoti</span>', nodata: '<span class="m">data nahi</span>' };
+  $('hist').innerHTML = '<tr><th>Din</th><th>Range</th><th>Side</th><th>Result</th><th class="r">R</th><th class="r">$</th></tr>' +
+    list.map(r => `<tr><td>${wd(Date.parse(r.key), 'UTC')} ${r.key.slice(5)}</td><td>${r.w != null ? '$' + r.w.toFixed(0) : '—'}</td>
+      <td class="${r.dir === 'BUY' ? 'g' : 'rd'}">${r.dir || ''}</td><td>${lab[r.status] || r.status}</td>
+      <td class="r">${r.R != null ? r.R.toFixed(2) : ''}</td><td class="r ${r.pnl > 0 ? 'g' : r.pnl < 0 ? 'rd' : ''}">${r.pnl != null ? sgn(r.pnl) : ''}</td></tr>`).join('');
+  return { tr, wins, totR, maxL };
+}
+
+// ---------- analyze ----------
+async function analyze() {
+  const btn = $('analyzeBtn'); btn.disabled = true; btn.textContent = '⏳ Analyze ho raha hai…';
+  try { mergeBars(await fetchKlines(Date.now() - 6 * H, Date.now())); } catch (e) { $('err').textContent = e.message; }
+  runAll(); renderChart(true); renderPanel(); const st = renderHistory();
+  const now = Date.now(), key = ldn(now).key, r = results[key] || {}, hz = hourly(), last = bars[bars.length - 1].c, nw = nextWindow(now);
+  const trendUp = last > hz.ema50;
+  const widths = Object.values(results).filter(x => x.w != null && x.key < key && x.status !== 'nodata').map(x => x.w).sort((a, b) => a - b);
+  const med = widths.length ? widths[Math.floor(widths.length / 2)] : null;
+  // trades with / against 1h trend
+  const withT = st.tr.filter(t => { const e = hz.emaAt[Math.floor(t.entryT / H) * H - H]; return e != null && ((t.dir === 'BUY') === (t.entry > e)); });
+  const wr = a => a.length ? Math.round(a.filter(t => t.pnl > 0).length / a.length * 100) + '%' : '—';
+  const li = [];
+  const action = {
+    weekend: 'Weekend hai — market band. Koi trade nahi.',
+    forming: `Abhi Asian range ban rahi hai. <b>Koi trade mat lo.</b> ${timesTxt(r.r1)} ke baad Buy Stop aur Sell Stop lagana.`,
+    waiting: `<b>Abhi entry window chalu hai.</b> MT5 me do pending order lagao: <span class="g">Buy Stop ${f2(adj(r.hi))}</span> (SL ${f2(adj(r.lo))}, TP ${f2(adj(r.hi + 1.5 * r.w))}) aur <span class="rd">Sell Stop ${f2(adj(r.lo))}</span> (SL ${f2(adj(r.hi))}, TP ${f2(adj(r.lo - 1.5 * r.w))}). Jo pehle lage, doosra turant cancel. ${timesTxt(r.w1)} tak kuch na lage to dono cancel.`,
+    no_break: 'Aaj UK 10:00 tak breakout nahi hua. <b>Aaj trade nahi.</b> Pending orders cancel kar do.',
+    skip_wide: `Aaj range $${f2(r.w)} hai — bahut badi. <b>Aaj trade nahi.</b>`,
+    skip_tiny: `Aaj range sirf $${f2(r.w)} hai — chhutti jaisa din. <b>Aaj trade nahi.</b>`,
+    open: `<b>${r.dir} trade chal raha hai</b> @ ${f2(adj(r.entry))}. SL ${f2(adj(r.sl))}, TP ${f2(adj(r.tp))}. Kuch mat chhedo; ${timesTxt(r.x1)} par band karna agar tab tak SL/TP na lage.`,
+    win: `Aaj ka trade <span class="g">target par band</span> hua. Aaj aur trade nahi.`,
+    loss: `Aaj ka trade <span class="rd">stop loss</span> par band hua. Badla lene wala trade mat lena — aaj band.`,
+    time: `Aaj ka trade time exit par band hua (${sgn(r.pnl)} $/oz). Aaj aur trade nahi.`,
+  }[r.status] || 'Data poora nahi hai.';
+  li.push('<b>Abhi kya karna hai:</b> ' + action);
+  if (nw) li.push(`<b>Agla trade ka time:</b> ${wd(nw.s, 'Europe/Warsaw')} ${dmy(nw.s, 'Europe/Warsaw')} — range ${timesTxt(nw.r0)} se banegi, orders ${timesTxt(nw.s)} se ${hm(nw.e, 'Europe/Warsaw')} PL / ${hm(nw.e, 'Asia/Kolkata')} IN tak.`);
+  li.push(`<b>Trend (1h EMA50):</b> price ${f2(last)} ${trendUp ? '<span class="g">EMA ke upar — BUY breakout trend ke saath hoga</span>' : '<span class="rd">EMA ke neeche — SELL breakout trend ke saath hoga</span>'} (EMA ${f2(hz.ema50)}). 1h ATR ≈ $${f2(hz.atr)}.`);
+  if (r.w != null && med) {
+    const q = r.w > CFG.maxRange ? '<span class="rd">bahut badi — skip</span>' : r.w < med * 0.4 ? '<span class="y">bahut chhoti — fake breakout ka khatra zyada</span>' : '<span class="g">normal</span>';
+    li.push(`<b>Aaj ki range:</b> $${f2(r.w)} vs 30-din median $${f2(med)} → ${q}.`);
+  }
+  if (r.w != null) { const L = lots(r.w); li.push(`<b>Lot size:</b> ${L.lots.toFixed(2)} lot (risk $${f2(L.riskUsd)}, SL lagne par loss ≈ $${f2(L.lossAt)}).` + (L.tooBig ? ' <span class="y">Range badi hai, 0.01 lot bhi aapke risk se zyada hai — skip karna behtar.</span>' : '')); }
+  li.push(`<b>Pichle 30 din:</b> ${st.tr.length} trades, win rate ${wr(st.tr)}, total ${st.totR >= 0 ? '+' : ''}${st.totR.toFixed(1)}R, lagatar sabse zyada ${st.maxL} loss. Trend ke saath wale trades: ${withT.length} me win ${wr(withT)}.`);
+  li.push('<b>Trade mat lena agar:</b> aaj NFP/CPI/FOMC jaisa bada US news ho, aapka daily loss limit pass ho, ya aaj ek trade ho chuka ho.');
+  li.push('<span class="m">Ye hisaab PAXG data par hai; broker price thoda alag ho sakta hai — upar "Broker offset" bharo. 30 din ka sample chhota hai, isse pakka nateeja mat samjho. Financial advice nahi.</span>');
+  $('analysis').innerHTML = '<ul>' + li.map(x => '<li>' + x + '</li>').join('') + '</ul>';
+  $('anaCard').style.display = ''; $('anaCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  btn.disabled = false; btn.textContent = '🔍 ANALYZE';
+}
+
+// ---------- alerts ----------
+function beep() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.value = 0.15; o.start(); o.stop(a.currentTime + 0.4); } catch (e) {} }
+function notify(title, body) {
+  if (!alertsOn) return; beep();
+  if ('Notification' in window && Notification.permission === 'granted') new Notification('Gold: ' + title, { body });
+}
+$('alertBtn').onclick = async () => {
+  alertsOn = !alertsOn;
+  if (alertsOn && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
+  $('alertBtn').textContent = alertsOn ? '🔔 Alerts ON' : '🔔 Alerts ON karo'; $('alertBtn').classList.toggle('act', alertsOn);
+  if (alertsOn) beep();
+};
+
+// ---------- live ----------
+function clocks() {
+  const n = Date.now();
+  $('cPL').textContent = hm(n, 'Europe/Warsaw'); $('cIN').textContent = hm(n, 'Asia/Kolkata');
+  $('cUK').textContent = hm(n, 'Europe/London'); $('cNY').textContent = hm(n, 'America/New_York');
+}
+let ws, lastRender = 0;
+function connect() {
+  ws = new WebSocket(WS);
+  ws.onopen = () => { $('liveDot').classList.add('on'); $('liveTxt').textContent = 'LIVE · Binance stream'; };
+  ws.onclose = () => { $('liveDot').classList.remove('on'); $('liveTxt').textContent = 'connection toota — dobara jod raha hai…'; setTimeout(connect, 3000); };
+  ws.onmessage = ev => {
+    const k = JSON.parse(ev.data).k; if (!k) return;
+    const b = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v };
+    const lastB = bars[bars.length - 1];
+    if (lastB && lastB.t === b.t) bars[bars.length - 1] = b; else if (!lastB || b.t > lastB.t) bars.push(b);
+    $('price').textContent = f2(adj(b.c));
+    const ms = tf * 60e3, bt = Math.floor(b.t / ms) * ms;
+    if (tf === 5) candles.update({ time: sec(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+    else { const g = agg(bars.filter(x => x.t >= bt), tf)[0]; candles.update({ time: sec(g.t), open: g.o, high: g.h, low: g.l, close: g.c }); }
+    if (Date.now() - lastRender > 10000 || k.x) { lastRender = Date.now(); runAll(); renderChart(true); renderPanel(); renderHistory(); }
+  };
+}
+
+document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tf]').forEach(x => x.classList.remove('act')); b.classList.add('act');
+  tf = +b.dataset.tf; renderChart(false); goToday();
+});
+$('fitBtn').onclick = goToday;
+$('analyzeBtn').onclick = analyze;
+['inAcc', 'inRisk', 'inOff'].forEach(id => {
+  const v = localStorage.getItem('gld_' + id); if (v != null) $(id).value = v;
+  $(id).oninput = () => { localStorage.setItem('gld_' + id, $(id).value); renderPanel(); $('price').textContent = bars.length ? f2(adj(bars[bars.length - 1].c)) : '—'; };
+});
+
+(async () => {
+  clocks(); setInterval(clocks, 1000);
+  try {
+    const now = Date.now();
+    bars = await fetchKlines(now - (CFG.days + 2) * D, now);
+    $('price').textContent = f2(adj(bars[bars.length - 1].c));
+    runAll(); renderChart(false); goToday(); renderPanel(); renderHistory();
+    connect();
+    setInterval(() => { runAll(); renderPanel(); }, 15000);
+  } catch (e) { $('err').textContent = 'Data load nahi hua: ' + e.message; $('sig').innerHTML = 'ERROR<small>' + e.message + '</small>'; }
+})();
+})();
+</script>
+</body>
+</html>
