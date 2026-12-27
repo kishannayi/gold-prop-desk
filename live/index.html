@@ -65,7 +65,7 @@
     <h1>🥇 Gold Live Desk <small>London Breakout · PAXG/USDT (XAUUSD proxy)</small></h1>
     <div class="m" style="font-size:12px"><span id="liveDot" class="dot"></span><span id="liveTxt">connect ho raha hai…</span></div>
   </div>
-  <div class="price" id="price">—</div>
+  <div style="text-align:center"><div class="price" id="price">—</div><div class="m" style="font-size:11px" id="priceSub">XAUUSD spot</div></div>
   <div class="clocks">
     <span>Poland <b id="cPL">--:--</b></span>
     <span>India <b id="cIN">--:--</b></span>
@@ -107,9 +107,10 @@
       <div class="inputs">
         <label>Account $<input id="inAcc" type="number" value="6000"></label>
         <label>Risk %<input id="inRisk" type="number" step="0.1" value="1"></label>
-        <label>Broker offset $<input id="inOff" type="number" step="0.1" value="0" title="Aapke broker ka gold price minus PAXG price"></label>
+        <label>Manual offset $<input id="inOff" type="number" step="0.1" value="0" title="Sirf tab jab Auto band ho"></label>
       </div>
-      <div class="m" style="font-size:11px;margin-top:6px">Broker offset: MT5/Vela ka XAUUSD price − yahan ka price. Levels usi hisaab se dikhenge.</div>
+      <label style="display:block;margin-top:8px;font-size:13px"><input id="inAuto" type="checkbox" checked> Auto: real XAUUSD spot price se chart aur levels milao (recommended)</label>
+      <div class="m" style="font-size:11px;margin-top:4px">Candles PAXG/USDT ke hain; Auto me unhe live XAU spot ke barabar shift kiya jata hai, taaki chart ka price aapke broker jaisa dikhe. Broker ka spread ($0.2–0.5) phir bhi alag ho sakta hai.</div>
     </div>
   </aside>
 
@@ -264,7 +265,8 @@ function lots(w) {
   const riskUsd = acc * risk / 100; const units = Math.floor(riskUsd / w);
   return { riskUsd, lots: Math.max(1, units) / 100, tooBig: units < 1, lossAt: Math.max(1, units) * w };
 }
-const off = () => +$('inOff').value || 0;
+let autoOff = null, spot = null, spotT = 0; const offSamples = [];
+const off = () => ($('inAuto').checked && autoOff != null) ? autoOff : (+$('inOff').value || 0);
 const adj = p => p + off();
 
 // ---------- chart ----------
@@ -289,7 +291,7 @@ const sec = ms => Math.floor(ms / 1000);
 function renderChart(keepView) {
   const range = keepView ? chart.timeScale().getVisibleLogicalRange() : null;
   const ab = tf === 5 ? bars : agg(bars, tf);
-  candles.setData(ab.map(b => ({ time: sec(b.t), open: b.o, high: b.h, low: b.l, close: b.c })));
+  const o0 = off(); candles.setData(ab.map(b => ({ time: sec(b.t), open: b.o + o0, high: b.h + o0, low: b.l + o0, close: b.c + o0 })));
   const sh = [], per = {};
   for (const b of ab) {
     const L = ldn(b.t), r = results[L.key];
@@ -299,21 +301,33 @@ function renderChart(keepView) {
     else sh.push({ time: sec(b.t) });
     if (r && r.hi != null && wk && L.h < 10) {
       const d = per[L.key] || (per[L.key] = { hi: [], lo: [] });
-      d.hi.push({ time: sec(b.t), value: r.hi }); d.lo.push({ time: sec(b.t), value: r.lo });
+      d.hi.push({ time: sec(b.t), value: adj(r.hi) }); d.lo.push({ time: sec(b.t), value: adj(r.lo) });
     }
   }
   shade.setData(sh);
   dayLines.forEach(x => chart.removeSeries(x)); dayLines = [];
   Object.values(per).forEach(d => ['hi', 'lo'].forEach(k => { const s = chart.addLineSeries(lineOpts); s.setData(d[k]); dayLines.push(s); }));
+  // each trade: entry / SL / TP lines from entry bar to exit bar
+  const tfm = tf * 60e3;
+  Object.values(results).forEach(r => {
+    if (!r.dir) return;
+    const a = Math.floor(r.entryT / tfm) * tfm, z = Math.floor((r.exitT || Date.now()) / tfm) * tfm;
+    const pts = ab.filter(b => b.t >= a && b.t <= z);
+    if (!pts.length) return;
+    [[r.entry, '#4f8cff', 0], [r.sl, '#ef5350', 2], [r.tp, '#26a69a', 2]].forEach(([p, c, st]) => {
+      const s = chart.addLineSeries({ color: c, lineWidth: 2, lineStyle: st, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      s.setData(pts.map(b => ({ time: sec(b.t), value: adj(p) }))); dayLines.push(s);
+    });
+  });
   // markers
   const tfms = tf * 60e3, mk = [];
   Object.values(results).forEach(r => {
     if (!r.dir) return;
     const buy = r.dir === 'BUY';
-    mk.push({ time: sec(Math.floor(r.entryT / tfms) * tfms), position: buy ? 'belowBar' : 'aboveBar', color: buy ? '#26a69a' : '#ef5350', shape: buy ? 'arrowUp' : 'arrowDown', text: r.dir + ' ' + f2(r.entry) });
+    mk.push({ time: sec(Math.floor(r.entryT / tfms) * tfms), position: buy ? 'belowBar' : 'aboveBar', color: buy ? '#26a69a' : '#ef5350', shape: buy ? 'arrowUp' : 'arrowDown', text: r.dir + ' ' + f2(adj(r.entry)) + ' @' + hm(r.entryT, 'Europe/Warsaw') });
     if (r.status !== 'open') mk.push({ time: sec(Math.floor(r.exitT / tfms) * tfms), position: buy ? 'aboveBar' : 'belowBar', shape: 'circle',
       color: r.status === 'win' ? '#26a69a' : r.status === 'loss' ? '#ef5350' : '#8a93a6',
-      text: (r.status === 'win' ? 'TP ' : r.status === 'loss' ? 'SL ' : 'Time ') + (r.R >= 0 ? '+' : '') + r.R.toFixed(1) + 'R' });
+      text: (r.status === 'win' ? 'TP ' : r.status === 'loss' ? 'SL ' : 'EXIT ') + (r.R >= 0 ? '+' : '') + r.R.toFixed(1) + 'R @' + hm(r.exitT + M5, 'Europe/Warsaw') });
   });
   mk.sort((a, b) => a.time - b.time);
   candles.setMarkers(mk);
@@ -322,8 +336,11 @@ function renderChart(keepView) {
   const t = results[ldn(Date.now()).key];
   const pl = (price, color, title, style = 2) => priceLines.push(candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
   if (t && t.hi != null && t.status !== 'weekend') {
-    if (['waiting', 'forming'].includes(t.status)) { pl(t.hi, '#26a69a', 'BUY STOP'); pl(t.lo, '#ef5350', 'SELL STOP'); }
-    if (t.dir) { pl(t.entry, '#4f8cff', 'ENTRY', 0); pl(t.sl, '#ef5350', 'SL'); pl(t.tp, '#26a69a', 'TP'); }
+    if (['waiting', 'forming'].includes(t.status)) {
+      pl(adj(t.hi), '#26a69a', 'BUY STOP'); pl(adj(t.lo), '#ef5350', 'SELL STOP');
+      pl(adj(t.hi + 1.5 * t.w), 'rgba(38,166,154,.6)', 'BUY TP', 3); pl(adj(t.lo - 1.5 * t.w), 'rgba(239,83,80,.6)', 'SELL TP', 3);
+    }
+    if (t.status === 'open') { pl(adj(t.entry), '#4f8cff', t.dir + ' ENTRY', 0); pl(adj(t.sl), '#ef5350', 'SL'); pl(adj(t.tp), '#26a69a', 'TP'); }
   }
   if (range) chart.timeScale().setVisibleLogicalRange(range);
 }
@@ -376,6 +393,7 @@ function renderPanel() {
   // levels table
   const rows = [];
   if (r.hi != null) {
+    rows.push(['Time exit (agar SL/TP na lage)', timesTxt(r.x1)]);
     rows.push(['Range (UK 00–07)', `${f2(adj(r.lo))} – ${f2(adj(r.hi))}`], ['Range width', '$' + f2(r.w)]);
     if (!r.dir) { rows.push(['<span class="g">BUY STOP</span>', f2(adj(r.hi))], ['  SL / TP', `${f2(adj(r.lo))} / ${f2(adj(r.hi + 1.5 * r.w))}`],
                           ['<span class="rd">SELL STOP</span>', f2(adj(r.lo))], ['  SL / TP', `${f2(adj(r.hi))} / ${f2(adj(r.lo - 1.5 * r.w))}`]); }
@@ -383,7 +401,7 @@ function renderPanel() {
     const L = lots(r.w);
     rows.push(['Lot (risk ' + $('inRisk').value + '%)', `<b>${L.lots.toFixed(2)}</b> · max loss ≈ $${f2(L.lossAt)}` + (L.tooBig ? ' <span class="y">(range badi, 0.01 bhi zyada risk)</span>' : '')]);
   }
-  if (last != null) rows.push(['Abhi ka price', f2(adj(last))]);
+  if (last != null) rows.push(['Abhi ka price (XAUUSD)', f2(spot && Date.now() - spotT < 20000 ? spot : adj(last))]);
   if (nw) rows.push(['Entry window', `${timesTxt(nw.s)} → ${hm(nw.e, 'Europe/Warsaw')} PL`]);
   $('lvl').innerHTML = rows.map(x => `<tr><td>${x[0]}</td><td class="r">${x[1]}</td></tr>`).join('');
 
@@ -479,10 +497,10 @@ function connect() {
     const b = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v };
     const lastB = bars[bars.length - 1];
     if (lastB && lastB.t === b.t) bars[bars.length - 1] = b; else if (!lastB || b.t > lastB.t) bars.push(b);
-    $('price').textContent = f2(adj(b.c));
-    const ms = tf * 60e3, bt = Math.floor(b.t / ms) * ms;
-    if (tf === 5) candles.update({ time: sec(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
-    else { const g = agg(bars.filter(x => x.t >= bt), tf)[0]; candles.update({ time: sec(g.t), open: g.o, high: g.h, low: g.l, close: g.c }); }
+    if (!spot || Date.now() - spotT > 20000) $('price').textContent = f2(adj(b.c));
+    const o1 = off(), ms = tf * 60e3, bt = Math.floor(b.t / ms) * ms;
+    if (tf === 5) candles.update({ time: sec(b.t), open: b.o + o1, high: b.h + o1, low: b.l + o1, close: b.c + o1 });
+    else { const g = agg(bars.filter(x => x.t >= bt), tf)[0]; candles.update({ time: sec(g.t), open: g.o + o1, high: g.h + o1, low: g.l + o1, close: g.c + o1 }); }
     if (Date.now() - lastRender > 10000 || k.x) { lastRender = Date.now(); runAll(); renderChart(true); renderPanel(); renderHistory(); }
   };
 }
@@ -493,11 +511,27 @@ document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => {
 });
 $('fitBtn').onclick = goToday;
 $('analyzeBtn').onclick = analyze;
-['inAcc', 'inRisk', 'inOff'].forEach(id => {
-  const v = localStorage.getItem('gld_' + id); if (v != null) $(id).value = v;
-  $(id).oninput = () => { localStorage.setItem('gld_' + id, $(id).value); renderPanel(); $('price').textContent = bars.length ? f2(adj(bars[bars.length - 1].c)) : '—'; };
+['inAcc', 'inRisk', 'inOff', 'inAuto'].forEach(id => {
+  const el = $(id), isC = el.type === 'checkbox', v = localStorage.getItem('gld_' + id);
+  if (v != null) { if (isC) el.checked = v === '1'; else el.value = v; }
+  el.oninput = el.onchange = () => { localStorage.setItem('gld_' + id, isC ? (el.checked ? '1' : '0') : el.value); renderChart(true); renderPanel(); $('price').textContent = bars.length ? f2(adj(bars[bars.length - 1].c)) : '—'; };
 });
 
+let lastOffRender = null;
+async function pollSpot() {
+  try {
+    const r = await fetch('https://api.gold-api.com/price/XAU', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json(); if (!(j.price > 0)) throw new Error('bad');
+    spot = j.price; spotT = Date.now();
+    if (bars.length) {
+      autoOff = spot - bars[bars.length - 1].c;
+    }
+    $('price').textContent = f2(spot);
+    $('priceSub').textContent = `XAUUSD spot (live) · PAXG ${bars.length ? f2(bars[bars.length - 1].c) : '—'} · offset ${autoOff != null ? sgn(autoOff) : '—'}`;
+    if ($('inAuto').checked && autoOff != null && (lastOffRender == null || Math.abs(autoOff - lastOffRender) > 0.01)) { lastOffRender = autoOff; renderChart(true); renderPanel(); }
+  } catch (e) { $('priceSub').textContent = 'XAU spot nahi mila — PAXG price dikh raha hai'; }
+}
 (async () => {
   clocks(); setInterval(clocks, 1000);
   try {
@@ -505,7 +539,7 @@ $('analyzeBtn').onclick = analyze;
     bars = await fetchKlines(now - (CFG.days + 2) * D, now);
     $('price').textContent = f2(adj(bars[bars.length - 1].c));
     runAll(); renderChart(false); goToday(); renderPanel(); renderHistory();
-    connect();
+    connect(); pollSpot(); setInterval(pollSpot, 3000);
     setInterval(() => { runAll(); renderPanel(); }, 15000);
   } catch (e) { $('err').textContent = 'Data load nahi hua: ' + e.message; $('sig').innerHTML = 'ERROR<small>' + e.message + '</small>'; }
 })();
